@@ -1,0 +1,29 @@
+{
+  "id": "playwright-video",
+  "name": "Playwright Tests",
+  "version": "1.0.0",
+  "description": "Playwright test videos for Peckboard: LogRocket-style replay of recorded browser test runs — the page itself replayed from a DOM recording (rrweb), network waterfall with masked request/response detail, console panel, event timeline, playback that jumps over inactivity, and one-click MP4 export of a run (WebCodecs H.264, encoded fully client-side).",
+  "concurrency": 1,
+  "capabilities": ["browser-runs", "user-authority"],
+  "hooks": ["http.request.before", "http.request.authed"],
+  "routes": {
+    "public": [{ "method": "GET", "path": "/plugin-api/v1/playwright-video" }],
+    "authed": [
+      { "method": "GET", "path": "/api/plugin-ui/playwright-video/runs" },
+      { "method": "GET", "path": "/api/plugin-ui/playwright-video/run" },
+      { "method": "GET", "path": "/api/plugin-ui/playwright-video/frame" },
+      { "method": "GET", "path": "/api/plugin-ui/playwright-video/dom" }
+    ]
+  },
+  "ui": {
+    "items": [
+      {
+        "kind": "sidebar",
+        "id": "playwright-tests",
+        "label": "Playwright Tests",
+        "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 8-6 4 6 4V8Z\"/><rect width=\"14\" height=\"12\" x=\"2\" y=\"6\" rx=\"2\" ry=\"2\"/></svg>",
+        "path": "/plugin-api/v1/playwright-video"
+      }
+    ]
+  }
+}

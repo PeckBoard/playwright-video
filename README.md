@@ -1,13 +1,13 @@
 # playwright-video
 
-LogRocket-style replay for PeckBoard's browser tests, served as a WASM plugin.
+LogRocket-style replay for PeckBoard's browser tests, served as a Peckboard component plugin (component SDK / TypeScript).
 
 PeckBoard core (>= 0.0.53) records every `browser_*` tool session as a test
 run: each `browser_open` starts a run, every `browser_act` appends a
 timestamped step with a server-side screenshot frame, and `browser_close`
-finalizes it. **Plugin 0.5.0 requires core >= 0.1.90** (it imports
-`peckboard_browser_run_dom` and will not load on older cores — those stay on
-plugin <= 0.4.4). Frames are captured out of the agent's token budget — they
+finalizes it. **Plugin 1.0.0 requires Peckboard 0.2.0** (the component
+plugin runtime); older cores stay on plugin 0.5.0 (core >= 0.1.90) or
+<= 0.4.4. Frames are captured out of the agent's token budget — they
 never enter model context.
 
 Cores with the capture sidecar additionally record, per run:
@@ -59,8 +59,12 @@ below Sessions) that opens a full-page replay view:
   `<run-name>.mp4`. Honors the *Skipping inactivity* toggle, 30 fps, capped
   at 1080p. Needs a browser with WebCodecs H.264 encoding (Chrome/Edge,
   recent Safari/Firefox) and a core newer than 0.0.132 (the plugin iframe
-DOM replay loads styles and images from their original URLs. If the app
-under test is down, the replay looks unstyled. Canvas and cross-origin
+DOM replay loads styles from their original URLs; if the app under test is
+down, the replay looks unstyled. Since 1.0.0, Peckboard's plugin-page
+Content-Security-Policy (`img-src 'self' data: blob:`, `font-src 'self'
+data:`) also applies to the replay frame, so images and web fonts loaded from
+the recorded app's own URLs are blocked; text, layout and inlined styles
+still replay. Canvas and cross-origin
 iframes are not recorded. MP4 export stays on the screenshot frames even
 when a DOM recording exists.
 
@@ -69,7 +73,8 @@ console panels show an explanatory empty state.
 
 ## Architecture
 
-- Core host functions (gated by the `browser_runs_read` permission):
+- Host functions (capability `browser-runs`; `user-authority` serves the
+  authed endpoints; see `manifest.json`):
   `peckboard_browser_runs`, `peckboard_browser_run`,
   `peckboard_browser_run_frame`, `peckboard_browser_run_dom`.
 - The page is a sandboxed iframe; data flows through the parent-proxied
@@ -85,11 +90,12 @@ console panels show an explanatory empty state.
 ## Build
 
 ```bash
-npm install
+npm ci            # also generates src/generated/vendor.ts (prepare)
 npm test          # unit tests (page/manifest/http)
 npm run test:e2e  # real-chromium export test: encodes an MP4, validates with ffprobe
 npm run test:dom  # real-chromium DOM replay inside the production plugin sandbox
-npm run build     # dist/plugin.wasm
+npm run build     # peck-plugin-build -> dist/playwright-video.wasm (needs `peck-plugin` on PATH or $PECK_PLUGIN)
 ```
 
-Release asset must be named `playwright-video.wasm`.
+`.github/workflows/release.yml` builds the component with the SDK's reusable
+workflow; a tag `v<manifest version>` publishes `playwright-video.wasm`.

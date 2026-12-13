@@ -1,21 +1,10 @@
-// FFI layer: the Peckboard core host functions this plugin calls, and the
-// host_call marshaling helper. Host calls are kept LAZY (inside functions) so
-// the pure modules load under vitest without an Extism runtime.
+// The Peckboard host functions this plugin calls (capability `browser-runs`),
+// through the component SDK. `hostCall` throws `HostError` on a denial
+// (`denied: …`), a failed operation or an `{"error": …}` reply. Calls stay
+// inside functions so the pure modules load under vitest (tests install
+// fakes with `setHostFunctionsForTesting`).
 
-type HostFn = (offset: bigint) => bigint;
-
-/// Call a host function and parse its JSON response, surfacing an
-/// `{"error": ...}` envelope (or a trap) as a thrown Error.
-export function hostCall(name: string, input: unknown): any {
-  const f = (Host.getFunctions() as Record<string, HostFn>)[name];
-  const mem = Memory.fromString(JSON.stringify(input));
-  const out = f(mem.offset);
-  const parsed = JSON.parse(Memory.find(out).readString());
-  if (parsed && parsed.error !== undefined && parsed.error !== null) {
-    throw new Error(String(parsed.error));
-  }
-  return parsed;
-}
+import { hostCall } from "peckboard-plugin-sdk";
 
 /// One recorded step of a browser test run (mirrors core's `RunStep`).
 export interface RunStep {

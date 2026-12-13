@@ -1,3 +1,5 @@
 node_modules/
 dist/
+.peck-build/
+src/generated/
 test-results-*

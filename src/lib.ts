@@ -1,5 +1,5 @@
-// Entry + hook dispatch. Parses the `{ hook, payload }` envelope and routes
-// each hook to its handler. The wasm export functions live in `index.ts`.
+// Hook dispatch: routes each hook to its handler and returns the verdict as a
+// JSON string. The component export (`handle`) lives in `index.ts`.
 
 import { skip } from "./verdict";
 import { serveHttp, serveAuthed } from "./http";

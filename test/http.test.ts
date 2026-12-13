@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { setHostFunctionsForTesting } from "peckboard-plugin-sdk";
 
 import { queryParam, countErrors, summarizeRun, serveAuthed } from "../src/http";
-import { manifestJson } from "../src/manifest";
 import { PAGE } from "../src/page";
 import type { RunMeta } from "../src/host";
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../manifest.json", import.meta.url), "utf8"),
+);
 
 /// Split the page into its executable inline <script> bodies (theme stamp,
 /// muxer, app). The replay frame's inert text/plain blocks don't match.
@@ -95,47 +100,35 @@ describe("queryParam", () => {
 });
 
 describe("manifest", () => {
-  it("declares the sidebar entry, routes, and permissions", () => {
-    const m = JSON.parse(manifestJson());
-    expect(m.sidebar_items[0].id).toBe("playwright-tests");
-    expect(m.sidebar_items[0].path).toBe("/plugin-api/v1/playwright-video");
-    expect(m.sidebar_items[0].icon).toMatch(/^<svg /);
-    expect(m.sidebar_items[0].icon).toContain('stroke="currentColor"');
+  it("declares the sidebar entry, routes, and capabilities", () => {
+    const m = manifest;
+    const item = m.ui.items[0];
+    expect(item.kind).toBe("sidebar");
+    expect(item.id).toBe("playwright-tests");
+    expect(item.path).toBe("/plugin-api/v1/playwright-video");
+    expect(item.icon).toMatch(/^<svg /);
+    expect(item.icon).toContain('stroke="currentColor"');
     expect(m.hooks).toContain("http.request.authed");
-    expect(m.ui_routes).toContain("GET /api/plugin-ui/playwright-video/frame");
-    expect(m.ui_routes).toContain("GET /api/plugin-ui/playwright-video/dom");
-    expect(m.version).toBe("0.5.0");
-    expect(m.permissions).toContain("browser_runs_read");
+    const authed = m.routes.authed.map((r: any) => `${r.method} ${r.path}`);
+    expect(authed).toContain("GET /api/plugin-ui/playwright-video/frame");
+    expect(authed).toContain("GET /api/plugin-ui/playwright-video/dom");
+    expect(m.version).toBe("1.0.0");
+    expect(m.capabilities).toEqual(["browser-runs", "user-authority"]);
+    expect(m.ui.connect ?? []).toEqual([]);
+    expect(m.ui.popups ?? false).toBe(false);
   });
 });
 
-describe("dom route", () => {
-  function installHost(handler: (input: any) => any) {
-    const store = new Map<number, string>();
-    let n = 1;
-    (globalThis as any).Memory = {
-      fromString(s: string) {
-        const offset = n++;
-        store.set(offset, s);
-        return { offset };
-      },
-      find(offset: number) {
-        return { readString: () => store.get(Number(offset)) ?? "" };
-      },
-    };
-    (globalThis as any).Host = {
-      getFunctions() {
-        return {
-          peckboard_browser_run_dom(offset: number) {
-            const input = JSON.parse(store.get(Number(offset)) ?? "{}");
-            const mem = (globalThis as any).Memory.fromString(JSON.stringify(handler(input)));
-            return mem.offset;
-          },
-        };
-      },
-    };
+/// Install fake host functions: `name` → handler over the parsed input.
+function installHost(fns: Record<string, (input: any) => any>) {
+  const table: Record<string, (input: string) => string> = {};
+  for (const [name, f] of Object.entries(fns)) {
+    table[name] = (input: string) => JSON.stringify(f(JSON.parse(input)));
   }
+  setHostFunctionsForTesting(table);
+}
 
+describe("dom route", () => {
   it("rejects a missing id", () => {
     const res = responseBody(
       serveAuthed({
@@ -150,9 +143,11 @@ describe("dom route", () => {
 
   it("passes offset through and forwards eof", () => {
     let seen: any = null;
-    installHost((input) => {
-      seen = input;
-      return { events: [{ type: 4 }], next_offset: 40, eof: true, truncated: false };
+    installHost({
+      browser_run_dom: (input) => {
+        seen = input;
+        return { events: [{ type: 4 }], next_offset: 40, eof: true, truncated: false };
+      },
     });
     const res = responseBody(
       serveAuthed({
@@ -166,6 +161,67 @@ describe("dom route", () => {
     expect(res.body.eof).toBe(true);
     expect(res.body.next_offset).toBe(40);
     expect(res.body.events).toEqual([{ type: 4 }]);
+  });
+});
+
+describe("browser-runs endpoints over the host", () => {
+  const authed = (path: string, query = "") =>
+    responseBody(serveAuthed({ method: "GET", path, query }));
+
+  it("summarizes the run list", () => {
+    installHost({
+      browser_runs: () => ({
+        runs: [
+          {
+            id: "r1",
+            name: "login",
+            url: "http://app",
+            session_id: "s1",
+            started_ms: 1,
+            steps: [{ n: 1, ts_ms: 1, action: "goto", frame: "0001.png" }],
+            request_count: 3,
+            error_count: 1,
+          },
+        ],
+      }),
+    });
+    const res = authed("/api/plugin-ui/playwright-video/runs");
+    expect(res.status).toBe(200);
+    expect(res.body.runs[0]).toMatchObject({
+      id: "r1",
+      step_count: 1,
+      frame_count: 1,
+      request_count: 3,
+      error_count: 1,
+    });
+  });
+
+  it("passes run and frame ids to the host", () => {
+    const seen: any[] = [];
+    installHost({
+      browser_run: (i) => (seen.push(i), { run: { id: i.run_id, steps: [] } }),
+      browser_run_frame: (i) => (seen.push(i), { base64: "iVBORw0K" }),
+    });
+    expect(authed("/api/plugin-ui/playwright-video/run", "id=r%201").body.run.id).toBe("r 1");
+    expect(
+      authed("/api/plugin-ui/playwright-video/frame", "id=r1&frame=0001.png").body.base64,
+    ).toBe("iVBORw0K");
+    expect(seen).toEqual([{ run_id: "r 1" }, { run_id: "r1", frame: "0001.png" }]);
+  });
+
+  it("reports a denied host call as a 400", () => {
+    setHostFunctionsForTesting({
+      browser_runs: () => {
+        throw "denied: capability 'browser-runs' not granted";
+      },
+    });
+    const res = authed("/api/plugin-ui/playwright-video/runs");
+    expect(res.status).toBe(400);
+    expect(String(res.body.error)).toContain("denied");
+  });
+
+  it("answers 404 for an unknown endpoint", () => {
+    expect(authed("/api/plugin-ui/playwright-video/nope").status).toBe(404);
   });
 });
 
